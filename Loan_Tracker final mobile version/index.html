@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>Loan Tracker Pro</title>
+  
+  <!-- Tailwind & Config for Dark Mode -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slate: { 850: '#1e293b', 950: '#0f172a' } 
+          }
+        }
+      }
+    }
+  </script>
+  
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#f7fafc;--card:#ffffff;--muted:#6b7280;--accent:#0ea5e9}
+    html.dark{ --bg:#0f172a; --card:#1e293b; --muted:#94a3b8; --accent:#38bdf8 }
+    body{font-family:Inter, Arial, sans-serif;background:var(--bg);color:var(--muted);margin:0; transition: background 0.3s ease, color 0.3s ease;}
+    
+    /* Card & UI Transitions */
+    .card{background:var(--card);border-radius:16px;padding:20px;box-shadow:0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); border:1px solid transparent; transition: all 0.2s ease-in-out;}
+    html.dark .card { border-color: #334155; box-shadow: none; }
+    
+    /* Toast */
+    .toastWrap{position:fixed;top:20px;right:20px;z-index:99999;display:flex;flex-direction:column;gap:10px}
+    .toast{padding:12px 16px;border-radius:12px;color:white;box-shadow:0 10px 15px -3px rgba(0, 0, 0, 0.1);opacity:0;transform:translateY(-10px) scale(.95);transition:all .3s cubic-bezier(0.16, 1, 0.3, 1)}
+    .toast.show{opacity:1;transform:translateY(0) scale(1)}
+    .toast.success{background:#10b981}
+    .toast.error{background:#ef4444}
+    .toast.info{background:#3b82f6}
+    
+    .hidden{display:none}
+    
+    /* Navigation */
+    .nav-btn{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;width:100%;text-align:left;cursor:pointer; font-weight: 500; color: var(--muted); transition: all 0.2s; white-space: nowrap; overflow: hidden;}
+    .nav-btn:hover { background-color: rgba(0,0,0,0.05); }
+    html.dark .nav-btn:hover { background-color: rgba(255,255,255,0.05); }
+    .nav-btn.active{background:linear-gradient(135deg, #3b82f6, #2563eb); color:#fff; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);}
+    
+    .small{font-size:13px;color:var(--muted)}
+
+    /* Status Pills */
+    .loan-status-pill { display: inline-block; font-size: 12px; padding: 4px 10px; border-radius: 999px; font-weight: 600; line-height: 1; letter-spacing: 0.025em;}
+    .loan-status-pill.active { background: #dcfce7; color: #166534; }
+    html.dark .loan-status-pill.active { background: #064e3b; color: #4ade80; }
+    .loan-status-pill.closed { background: #f1f5f9; color: #475569; }
+    html.dark .loan-status-pill.closed { background: #334155; color: #94a3b8; }
+
+    /* Layout Utilities */
+    .card-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; }
+    .right-meta { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+
+    /* Charts */
+    .analytics-chart-wrap { max-height:320px; height:320px; width:100%; overflow:hidden; display:flex; gap:24px; align-items:stretch; }
+    .analytics-chart { flex:1; min-width:280px; position: relative; }
+    #monthlyChart { max-height:180px; height:180px; width: 100%; }
+
+    /* Loaders */
+    .mini-loader { position: fixed; top: 16px; right: 16px; z-index: 99999; display:flex; gap:10px; align-items:center; padding:10px 16px; border-radius:99px; background: rgba(255,255,255,0.9); backdrop-filter: blur(4px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); font-size:13px; font-weight:500; color:#0f172a; border: 1px solid rgba(0,0,0,0.05); }
+    html.dark .mini-loader { background: rgba(15, 23, 42, 0.9); color: #fff; border-color: rgba(255,255,255,0.1); }
+    .mini-loader.hidden { display:none; }
+    .spinner{border:3px solid rgba(59,130,246,0.3);border-top:3px solid #3b82f6;border-radius:50%;width:18px;height:18px;animation:spin 0.8s linear infinite}
+    @keyframes spin{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+
+    /* Skeletons */
+    .skeleton { background: linear-gradient(90deg,#e2e8f0,#f1f5f9,#e2e8f0); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius:6px; display:inline-block; }
+    html.dark .skeleton { background: linear-gradient(90deg,#1e293b,#334155,#1e293b); }
+    @keyframes shimmer { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+
+    /* Responsive Tweaks */
+    @media (max-width: 768px) {
+      .analytics-chart-wrap { height:auto; flex-direction:column; gap: 32px; }
+      .analytics-chart { min-height: 250px; } 
+      #monthlyChart { height:140px; }
+      .hide-mobile { display: none; }
+    }
+
+    /* Buttons */
+    .icon-btn { display:inline-flex; align-items:center; justify-content:center; padding:10px; border-radius:10px; transition: all 0.2s; cursor: pointer; }
+    .icon-btn:hover { background-color: rgba(0,0,0,0.05); }
+    html.dark .icon-btn:hover { background-color: rgba(255,255,255,0.1); }
+    
+    .action-btn { transition: transform 0.1s active; }
+    .action-btn:active { transform: scale(0.96); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; filter: grayscale(1); }
+
+    /* Footer */
+    footer.app-footer { position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; color: var(--muted); font-size:12px; display:flex; gap:10px; align-items:center; z-index:40; background: rgba(255,255,255,0.8); backdrop-filter:blur(4px); padding:6px 16px; border-radius:99px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); border:1px solid rgba(0,0,0,0.05); white-space: nowrap; }
+    html.dark footer.app-footer { background: rgba(15, 23, 42, 0.8); border-color: rgba(255,255,255,0.1); }
+
+    /* Dropdown Menu */
+    .dropdown-menu { transform-origin: top right; transition: all 0.2s ease-out; opacity: 0; transform: scale(0.95); pointer-events: none; }
+    .dropdown-menu.open { opacity: 1; transform: scale(1); pointer-events: auto; }
+
+    /* Sidebar Transitions */
+    #desktopSidebar { transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+    .sidebar-collapsed .nav-text { display: none; }
+    .sidebar-collapsed .nav-btn { justify-content: center; padding-left: 0; padding-right: 0; }
+    .sidebar-collapsed #sidebarLogoExpanded { display: none; }
+    .sidebar-collapsed #sidebarLogoCollapsed { display: flex; }
+    .sidebar-collapsed .sidebar-section-title { display: none; }
+    .sidebar-collapsed #sidebarToggleBtn svg { transform: rotate(180deg); }
+    
+    /* Collapsed Tooltip */
+    .tooltip { display: none; }
+    .sidebar-collapsed .nav-btn:hover .tooltip { display: block; }
+    .sidebar-collapsed .nav-btn { position: relative; }
+  </style>
+</head>
+<body class="h-screen flex flex-col md:flex-row overflow-hidden bg-slate-50 dark:bg-slate-950">
+
+<!-- CONFIG -->
+<script>
+  const API_URL = "https://script.google.com/macros/s/AKfycbxQHXC6u5UbuHL_aLzdwDZcZRKS3C1fj3ruqvXcK-Lvcz-kQdwYUmkLdS2cgwA-NF2CJw/exec"; 
+  const PIN_CODE = "112233";
+  const PRESET_RATE_PERCENT = 2; 
+</script>
+
+<!-- UI Elements -->
+<div id="toastWrap" class="toastWrap" aria-live="polite"></div>
+<div id="miniLoader" class="mini-loader hidden">
+  <div class="spinner"></div>
+  <span>Processing...</span>
+</div>
+
+<!-- Auth Screen -->
+<div id="authScreen" class="fixed inset-0 z-[100] bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 p-8 rounded-2xl shadow-2xl w-full max-w-sm text-center border border-slate-100 dark:border-slate-800">
+    <div class="mb-6 flex justify-center">
+      <div class="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center text-3xl shadow-lg shadow-blue-500/30">📊</div>
+    </div>
+    <h1 class="text-2xl font-bold text-slate-800 dark:text-white mb-2">Loan Tracker Pro</h1>
+    <p class="text-slate-500 dark:text-slate-400 text-sm mb-8">Secure Access Portal</p>
+    <input id="pinInput" type="password" maxlength="6" inputmode="numeric" placeholder="• • • • • •" class="w-full text-center text-3xl tracking-[0.5em] font-bold border-b-2 border-slate-200 dark:border-slate-700 bg-transparent focus:border-blue-600 dark:focus:border-blue-500 outline-none py-3 mb-8 text-slate-800 dark:text-white transition-colors" />
+    <button id="unlockBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3.5 rounded-xl transition-colors shadow-lg shadow-blue-500/20 active:scale-[0.98]">Unlock System</button>
+    <p id="authError" class="text-red-500 text-sm mt-4 hidden animate-pulse">Incorrect PIN Code</p>
+    <p class="text-xs text-slate-400 mt-6">Default PIN: <strong>112233</strong></p>
+  </div>
+</div>
+
+<!-- Sidebar -->
+<aside id="desktopSidebar" class="hidden md:flex w-20 sidebar-collapsed bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex-col z-20 relative">
+  <div class="p-6 h-20 flex items-center justify-between shrink-0 relative">
+    <h2 id="sidebarLogoExpanded" class="text-2xl font-bold text-slate-800 dark:text-white flex items-center gap-3 whitespace-nowrap overflow-hidden">
+      <span class="text-blue-600">📊</span> Loan Tracker
+    </h2>
+    <div id="sidebarLogoCollapsed" onclick="toggleSidebar()" class="hidden w-10 h-10 bg-blue-600 rounded-full items-center justify-center text-white font-bold cursor-pointer shadow-lg shadow-blue-500/30 mx-auto hover:bg-blue-700 transition-colors">
+      LT
+    </div>
+    <button id="sidebarToggleBtn" onclick="toggleSidebar()" class="p-1.5 rounded-full bg-white dark:bg-slate-800 text-slate-500 hover:text-blue-600 absolute -right-3 top-7 border border-slate-200 dark:border-slate-700 shadow-md flex items-center justify-center transition-transform z-30">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+    </button>
+  </div>
+
+  <nav class="flex-1 px-3 space-y-1 overflow-x-hidden pt-2">
+    <button class="nav-btn active group" data-view="dashboard">
+      <span class="text-xl">🏠</span> <span class="nav-text">Dashboard</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Dashboard</div>
+    </button>
+    <button class="nav-btn group" data-view="customers">
+      <span class="text-xl">👥</span> <span class="nav-text">Customers</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Customers</div>
+    </button>
+    <button class="nav-btn group" data-view="loans">
+      <span class="text-xl">💰</span> <span class="nav-text">Loans</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Loans</div>
+    </button>
+    <button class="nav-btn group" data-view="reports">
+      <span class="text-xl">📈</span> <span class="nav-text">Analytics</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Analytics</div>
+    </button>
+  </nav>
+
+  <div class="p-4 border-t border-slate-200 dark:border-slate-800 overflow-hidden">
+    <div class="sidebar-section-title text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3 px-2">System</div>
+    <button id="desktopBackupBtn" class="nav-btn text-sm py-2 group">
+      <span class="text-lg">💾</span> <span class="nav-text">Backup Data</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Backup</div>
+    </button>
+    <button id="desktopExportBtn" class="nav-btn text-sm py-2 group">
+      <span class="text-lg">📤</span> <span class="nav-text">Export Payments</span>
+      <div class="tooltip hidden absolute left-14 bg-slate-800 text-white text-xs px-2 py-1 rounded z-50">Export</div>
+    </button>
+  </div>
+</aside>
+
+<!-- Main Content -->
+<div class="flex-1 flex flex-col h-full overflow-hidden bg-slate-50 dark:bg-slate-950 relative">
+  <!-- Top Bar -->
+  <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 p-4 flex items-center justify-between shrink-0 md:px-8">
+    <div class="flex items-center gap-3">
+      <button id="mobileMenuToggle" class="md:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>
+      </button>
+      <h1 class="text-xl md:text-2xl font-bold text-slate-800 dark:text-white truncate">Loan Tracker</h1>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="dmToggle" class="icon-btn text-slate-600 dark:text-slate-300" title="Toggle Theme"><span class="dark:hidden">🌙</span><span class="hidden dark:inline">☀️</span></button>
+      <div class="relative">
+        <button id="dotsMenuBtn" class="icon-btn text-slate-600 dark:text-slate-300">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg>
+        </button>
+        <div id="dotsMenuDropdown" class="dropdown-menu absolute right-0 mt-2 w-48 bg-white dark:bg-slate-800 rounded-xl shadow-xl border border-slate-100 dark:border-slate-700 z-50 overflow-hidden">
+          <button id="menuBackupBtn" class="w-full text-left px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex gap-2"><span>💾</span> Backup</button>
+          <button id="menuExportBtn" class="w-full text-left px-4 py-3 text-sm hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 flex gap-2"><span>📤</span> Export</button>
+          <div class="h-px bg-slate-100 dark:bg-slate-700 my-1"></div>
+          <button id="menuLogoutBtn" class="w-full text-left px-4 py-3 text-sm hover:bg-red-50 dark:hover:bg-red-900/20 text-red-600 flex gap-2"><span>🚪</span> Logout</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Nav -->
+  <div id="mobileNavDropdown" class="md:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-lg hidden flex-col p-2 absolute top-[65px] left-0 right-0 z-40 transition-all">
+    <button class="nav-btn active" data-view="dashboard">🏠 Dashboard</button>
+    <button class="nav-btn" data-view="customers">👥 Customers</button>
+    <button class="nav-btn" data-view="loans">💰 Loans</button>
+    <button class="nav-btn" data-view="reports">📈 Analytics</button>
+  </div>
+
+  <!-- Content -->
+  <main class="flex-1 overflow-y-auto p-4 md:p-8 scroll-smooth">
+    
+    <!-- DASHBOARD -->
+    <section id="view-dashboard" class="view-section max-w-6xl mx-auto w-full">
+      <div class="mb-6">
+        <h2 class="text-lg text-slate-500 dark:text-slate-400 font-medium">Overview</h2>
+        <h3 class="text-3xl font-bold text-slate-800 dark:text-white">Dashboard</h3>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div class="card bg-white dark:bg-slate-800">
+          <p class="text-sm text-slate-500 dark:text-slate-400 font-medium mb-1">Total Outstanding</p>
+          <h3 id="dash-outstanding" class="text-3xl font-bold text-blue-600 dark:text-blue-400 tracking-tight"><div class="skeleton w-32 h-8"></div></h3>
+        </div>
+        <div class="card bg-white dark:bg-slate-800">
+          <p class="text-sm text-slate-500 dark:text-slate-400 font-medium mb-1">Interest Collected</p>
+          <h3 id="dash-interest" class="text-3xl font-bold text-emerald-600 dark:text-emerald-400 tracking-tight"><div class="skeleton w-24 h-8"></div></h3>
+        </div>
+        <div class="card bg-white dark:bg-slate-800">
+          <p class="text-sm text-slate-500 dark:text-slate-400 font-medium mb-1">Active Loans</p>
+          <h3 id="dash-active" class="text-3xl font-bold text-slate-800 dark:text-white tracking-tight"><div class="skeleton w-16 h-8"></div></h3>
+        </div>
+      </div>
+      
+      <h4 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4">Quick Access</h4>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+        <div onclick="nav('customers')" class="card cursor-pointer group hover:-translate-y-1 bg-gradient-to-br from-indigo-50 to-white dark:from-slate-800 dark:to-slate-900 border-indigo-100 dark:border-slate-700 flex justify-between items-start">
+          <div><div class="w-10 h-10 rounded-lg bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-xl mb-3">👥</div><h4 class="font-bold text-slate-800 dark:text-white">Customers</h4><p class="text-xs text-slate-500 mt-1">Manage profiles</p></div><span class="text-indigo-400 group-hover:translate-x-1 transition-transform">→</span>
+        </div>
+        <div onclick="nav('loans')" class="card cursor-pointer group hover:-translate-y-1 bg-gradient-to-br from-emerald-50 to-white dark:from-slate-800 dark:to-slate-900 border-emerald-100 dark:border-slate-700 flex justify-between items-start">
+          <div><div class="w-10 h-10 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center text-xl mb-3">💰</div><h4 class="font-bold text-slate-800 dark:text-white">Loans</h4><p class="text-xs text-slate-500 mt-1">Issue & track</p></div><span class="text-emerald-400 group-hover:translate-x-1 transition-transform">→</span>
+        </div>
+        <div onclick="nav('reports')" class="card cursor-pointer group hover:-translate-y-1 bg-gradient-to-br from-amber-50 to-white dark:from-slate-800 dark:to-slate-900 border-amber-100 dark:border-slate-700 flex justify-between items-start">
+          <div><div class="w-10 h-10 rounded-lg bg-amber-100 dark:bg-amber-900/30 flex items-center justify-center text-xl mb-3">📈</div><h4 class="font-bold text-slate-800 dark:text-white">Analytics</h4><p class="text-xs text-slate-500 mt-1">View reports</p></div><span class="text-amber-400 group-hover:translate-x-1 transition-transform">→</span>
+        </div>
+      </div>
+
+      <div class="card bg-white dark:bg-slate-800 mb-6">
+        <h3 class="font-bold text-lg text-slate-800 dark:text-white mb-4">Global Search & Actions</h3>
+        <div class="flex gap-4">
+          <div class="flex-1 input-with-btn flex gap-2">
+            <input id="globalSearch" placeholder="Search Borrower Name/Phone..." class="flex-1 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm dark:text-white outline-none focus:border-blue-500" />
+            <button id="globalSearchBtn" class="icon-btn bg-blue-600 text-white hover:bg-blue-700 rounded-lg w-12 flex justify-center items-center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg></button>
+          </div>
+          <button onclick="openModal('customerModal')" class="action-btn px-4 py-2 bg-slate-800 dark:bg-slate-700 text-white rounded-lg font-medium shadow-lg hover:bg-slate-900 text-sm whitespace-nowrap">+ Customer</button>
+        </div>
+      </div>
+
+      <div class="card bg-white dark:bg-slate-800">
+        <div class="flex justify-between items-center mb-4">
+          <h4 class="font-bold text-slate-800 dark:text-white">Collection Trend</h4>
+          <select id="reportSelect" class="border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg p-2 text-xs font-medium text-slate-600 dark:text-slate-300 outline-none focus:border-blue-500"><option value="monthly">Monthly</option><option value="outstanding">Outstanding</option></select>
+        </div>
+        <div class="w-full h-[200px]"><canvas id="monthlyChart"></canvas></div>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS (FIXED: REMOVED STICKY TO PREVENT OVERLAP) -->
+    <section id="view-customers" class="view-section hidden max-w-6xl mx-auto w-full relative">
+      <div class="flex justify-between items-center mb-6">
+        <h2 class="text-2xl font-bold text-slate-800 dark:text-white">Customers</h2>
+        <button onclick="openModal('customerModal')" class="action-btn bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium shadow-md hover:bg-blue-700">+ Add</button>
+      </div>
+
+      <div class="card bg-white dark:bg-slate-800 mb-4 border-b border-slate-100 dark:border-slate-700 shadow-lg">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="small block mb-1">Find Customer</label>
+            <div class="input-with-btn flex gap-2">
+              <input id="customerSearch" placeholder="Name / Phone..." class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm dark:text-white outline-none focus:border-blue-500" />
+              <button id="customerSearchBtn" class="icon-btn bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 p-2.5 rounded-lg">🔍</button>
+            </div>
+          </div>
+          <div>
+            <label class="small block mb-1">Filter by City</label>
+            <div class="flex gap-2">
+              <select id="customerCityFilter" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm dark:text-white outline-none focus:border-blue-500"><option value="">All cities</option></select>
+              <button id="customerCityBtn" class="icon-btn bg-slate-800 text-white p-2.5 rounded-lg hover:bg-slate-900" title="Go">Go</button>
+            </div>
+          </div>
+          <div class="flex items-end gap-2">
+            <button id="custRefreshBtn" class="w-full py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">Reset</button>
+            <button id="custViewAllQuick" class="w-full py-2.5 bg-slate-800 dark:bg-slate-700 text-white rounded-lg text-sm hover:bg-slate-900 transition-colors">All</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card bg-white dark:bg-slate-800 overflow-hidden p-0">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-500 uppercase tracking-wider border-b dark:border-slate-700">
+              <tr><th class="p-4">Name</th><th class="p-4">Phone</th><th class="p-4">City</th><th class="p-4 text-right">Actions</th></tr>
+            </thead>
+            <tbody id="customerList" class="divide-y divide-slate-100 dark:divide-slate-800 text-sm text-slate-700 dark:text-slate-300"></tbody>
+          </table>
+        </div>
+        <div id="customersViewAllWrap" class="viewall-wrap hidden p-4 border-t border-slate-100 dark:border-slate-800">
+          <button id="customersViewAllBtn" class="viewall-btn w-full text-center text-blue-500 hover:underline">Load all customers</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOANS -->
+    <section id="view-loans" class="view-section hidden max-w-6xl mx-auto w-full">
+      <div class="flex items-center gap-4 mb-6">
+        <button onclick="nav('customers')" class="icon-btn bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">←</button>
+        <div><h2 id="custHeader" class="text-xl font-bold text-slate-800 dark:text-white">Loans</h2><div id="custSub" class="text-xs text-slate-500">Loading...</div></div>
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div id="loansList" class="space-y-4"></div>
+        <div class="card bg-white dark:bg-slate-800 h-fit">
+          <h3 class="font-bold text-lg mb-4 text-slate-800 dark:text-white">Issue New Loan</h3>
+          <div id="presetContainer" class="mb-6 p-4 bg-slate-50 dark:bg-slate-900/50 rounded-xl border border-slate-100 dark:border-slate-700">
+            <p class="text-xs font-semibold text-slate-500 uppercase mb-3">Quick Presets (2% Simple)</p>
+            <div class="flex flex-wrap gap-2">
+              <button class="preset-btn px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm hover:border-blue-500 hover:text-blue-600 transition-colors" data-principal="5000" data-term="12" data-rate="2">₹5k • 12m</button>
+              <button class="preset-btn px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm hover:border-blue-500 hover:text-blue-600 transition-colors" data-principal="10000" data-term="12" data-rate="2">₹10k • 12m</button>
+              <button class="preset-btn px-3 py-2 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-sm hover:border-blue-500 hover:text-blue-600 transition-colors" data-principal="15000" data-term="18" data-rate="2">₹15k • 18m</button>
+            </div>
+          </div>
+          <form id="newLoanForm" class="space-y-4">
+            <div class="grid grid-cols-2 gap-4">
+              <div><label class="small block mb-1">Principal (₹)</label><input name="principal" type="number" min="1" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white outline-none focus:border-blue-500" required /></div>
+              <div><label class="small block mb-1">Rate (%)</label><input name="rate" type="number" step="0.01" min="0" max="100" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white outline-none focus:border-blue-500" required /></div>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+              <div><label class="small block mb-1">Type</label><select name="type" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white outline-none focus:border-blue-500"><option>Simple Interest</option><option>Monthly Compound</option><option>Daily Accrual</option></select></div>
+              <div><label class="small block mb-1">Term (Months)</label><input name="term" type="number" min="1" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white outline-none focus:border-blue-500" /></div>
+            </div>
+            <div><label class="small block mb-1">Start Date</label><input name="date" type="date" class="w-full p-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white outline-none focus:border-blue-500" required /></div>
+            <button type="submit" class="w-full bg-slate-800 dark:bg-blue-600 text-white py-3 rounded-lg font-medium hover:opacity-90 transition-opacity">Create Custom Loan</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ANALYTICS -->
+    <section id="view-reports" class="view-section hidden max-w-6xl mx-auto w-full">
+      <h2 class="text-2xl font-bold text-slate-800 dark:text-white mb-6">Analytics</h2>
+      <div class="card bg-white dark:bg-slate-800 mb-6">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div><p class="small mb-1">Data Source</p><div class="flex gap-2"><span class="px-3 py-2 border border-green-200 bg-green-50 text-green-700 rounded-lg text-xs font-bold">Live Server</span></div></div>
+          <div><p class="small mb-1">Filter City</p><select id="cityFilter" class="w-full p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white"><option value="">All cities</option></select></div>
+          <div><p class="small mb-1">Filter Amount</p><div class="flex gap-2"><input id="amtMin" placeholder="Min" type="number" class="w-1/3 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white" /><input id="amtMax" placeholder="Max" type="number" class="w-1/3 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent text-sm dark:text-white" /><button id="applyFiltersBtn" class="flex-1 bg-slate-800 text-white rounded-lg text-sm">Apply</button></div></div>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+        <div class="card bg-white dark:bg-slate-800 p-6"><p class="text-xs font-bold text-slate-400 uppercase">Disbursed</p><div id="analyticsDisbursed" class="text-2xl font-bold text-blue-600 mt-1"><div class="skeleton w-24 h-8"></div></div></div>
+        <div class="card bg-white dark:bg-slate-800 p-6"><p class="text-xs font-bold text-slate-400 uppercase">Recovered</p><div id="analyticsRecovered" class="text-2xl font-bold text-emerald-600 mt-1"><div class="skeleton w-24 h-8"></div></div></div>
+        <div class="card bg-white dark:bg-slate-800 p-6"><p class="text-xs font-bold text-slate-400 uppercase">Outstanding</p><div id="analyticsOutstanding" class="text-2xl font-bold text-slate-800 dark:text-white mt-1"><div class="skeleton w-24 h-8"></div></div></div>
+      </div>
+      <div class="card bg-white dark:bg-slate-800 mb-6">
+        <h4 class="font-bold mb-4 text-slate-800 dark:text-white">Financial Charts</h4>
+        <div class="analytics-chart-wrap">
+          <div class="analytics-chart"><p class="small mb-2">Top Customers (Disbursed)</p><canvas id="disbursedBarChart"></canvas></div>
+          <div class="analytics-chart"><p class="small mb-2">Recovery Status</p><canvas id="recoveredPieChart"></canvas><div id="recoveredLegendFallback" class="text-sm mt-3"></div></div>
+        </div>
+      </div>
+      <div class="card bg-white dark:bg-slate-800 overflow-hidden p-0">
+        <div class="p-4 border-b border-slate-100 dark:border-slate-700"><h4 class="font-bold text-slate-800 dark:text-white">Customer Performance</h4></div>
+        <div class="overflow-x-auto"><table id="analyticsTable" class="w-full text-left text-sm"><thead class="bg-slate-50 dark:bg-slate-900 text-xs text-slate-500 uppercase"><tr><th class="p-4">Customer</th><th class="p-4">City</th><th class="p-4 text-right">Disbursed</th><th class="p-4 text-right">Recovered</th><th class="p-4 text-right">Outstanding</th></tr></thead><tbody id="analyticsBody" class="divide-y divide-slate-100 dark:divide-slate-800 dark:text-slate-300"></tbody></table></div>
+      </div>
+    </section>
+  </main>
+  
+  <footer class="app-footer"><div id="footerUser">Logged in as Admin</div><div>·</div><div>Made with <span style="color:#ef4444;">❤</span> by Jayanth</div></footer>
+</div>
+
+<!-- Modals -->
+<div id="customerModal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md p-6 shadow-2xl animate-[fadeUp_0.2s_ease-out]">
+    <h3 class="text-xl font-bold mb-4 text-slate-800 dark:text-white">Add Customer</h3>
+    <form id="customerForm" class="space-y-3">
+      <input name="name" placeholder="Full name" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500" required />
+      <input name="phone" placeholder="Phone" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500" required />
+      <input name="city" placeholder="City" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500" />
+      <textarea name="notes" placeholder="Notes" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500 h-20"></textarea>
+      <div class="flex justify-end gap-3 pt-2">
+        <button type="button" onclick="closeModal('customerModal')" class="px-4 py-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">Cancel</button>
+        <button type="submit" class="px-6 py-2 bg-blue-600 text-white rounded-lg font-medium shadow-lg shadow-blue-500/20 hover:bg-blue-700">Save Customer</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="paymentModal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+    <h3 class="text-xl font-bold mb-1 text-slate-800 dark:text-white">Record Payment</h3>
+    <p id="paymentLoanInfo" class="text-sm text-slate-500 mb-4">Loan #...</p>
+    <form id="paymentForm" class="space-y-3">
+      <input type="hidden" name="loanId" id="payLoanId" />
+      <div><label class="small block mb-1">Amount (₹)</label><input name="amount" type="number" min="1" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-emerald-500 text-lg font-bold" required /></div>
+      <div><label class="small block mb-1">Date</label><input name="date" type="date" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500" required /></div>
+      <div>
+        <label class="small block mb-1">Method</label>
+        <select name="type" class="w-full border border-slate-200 dark:border-slate-700 p-3 rounded-lg bg-transparent dark:text-white outline-none focus:border-blue-500">
+          <option>Cash</option><option>PhonePe</option><option>Google Pay</option><option>Paytm</option><option>Bank Transfer</option>
+        </select>
+      </div>
+      <div class="flex justify-end gap-3 pt-2">
+        <button type="button" onclick="closeModal('paymentModal')" class="px-4 py-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">Cancel</button>
+        <button type="submit" class="px-6 py-2 bg-emerald-600 text-white rounded-lg font-medium shadow-lg shadow-emerald-500/20 hover:bg-emerald-700">Confirm Payment</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="loanDetailsModal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl p-6 shadow-2xl max-h-[90vh] overflow-hidden flex flex-col">
+    <div class="flex justify-between items-start mb-6 shrink-0">
+      <div><h3 id="detailsTitle" class="text-xl font-bold text-slate-800 dark:text-white">Loan Details</h3><p id="detailsSubtitle" class="text-sm text-slate-500 mt-1"></p></div>
+      <button onclick="closeModal('loanDetailsModal')" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">✕</button>
+    </div>
+    <div class="mb-6 grid grid-cols-1 sm:grid-cols-3 gap-4 shrink-0">
+      <div class="card bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border-none"><p class="text-xs font-bold text-slate-400 uppercase">Outstanding</p><div id="detailsOutstanding" class="text-xl font-bold text-blue-600 mt-1">₹0</div></div>
+      <div class="card bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border-none"><p class="text-xs font-bold text-slate-400 uppercase">Accrued Interest</p><div id="detailsAccrued" class="text-xl font-bold text-red-500 mt-1">₹0</div></div>
+      <div class="card bg-slate-50 dark:bg-slate-800 p-4 rounded-xl border-none"><p class="text-xs font-bold text-slate-400 uppercase">Rate</p><div id="detailsRateType" class="text-lg font-bold text-slate-700 dark:text-slate-300 mt-1">0%</div></div>
+    </div>
+    <div class="flex-1 overflow-hidden flex flex-col">
+      <h4 class="font-bold mb-3 text-sm text-slate-500 uppercase">Payment History</h4>
+      <div id="paymentsContainer" class="bg-slate-50 dark:bg-slate-800 rounded-xl overflow-y-auto flex-1 border border-slate-100 dark:border-slate-700">
+        <table id="paymentsTable" class="w-full text-sm text-left">
+          <thead class="sticky top-0 bg-slate-100 dark:bg-slate-900 text-xs text-slate-500 uppercase"><tr><th class="p-3">Date</th><th class="p-3 text-right">Amount</th><th class="p-3 text-right">Interest</th><th class="p-3 text-right">Principal</th><th class="p-3">Method</th></tr></thead>
+          <tbody id="paymentsList" class="divide-y divide-slate-200 dark:divide-slate-700 dark:text-slate-300"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="flex items-center justify-between mt-4 shrink-0 pt-4 border-t border-slate-100 dark:border-slate-800">
+      <div id="paymentsCount" class="text-xs text-slate-400"></div>
+      <div class="flex gap-2">
+        <button id="viewAllPaymentsBtn" class="px-4 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm hidden">View all</button>
+        <button id="recordFromDetailsBtn" class="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm shadow-md hover:bg-emerald-700">Record Payment</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="borrowerSearchModal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-2xl p-6 shadow-2xl">
+    <div class="flex justify-between items-center mb-4">
+      <h3 class="text-lg font-bold text-slate-800 dark:text-white">Select Borrower</h3>
+      <button onclick="closeModal('borrowerSearchModal')" class="text-slate-500 hover:text-slate-800">✕</button>
+    </div>
+    <div class="flex gap-2 mb-4">
+      <input id="borrowerSearchInput" placeholder="Type name or phone..." class="flex-1 p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-transparent dark:text-white outline-none focus:border-blue-500" />
+      <button id="borrowerSearchBtn" class="px-6 bg-slate-800 text-white rounded-lg">Search</button>
+    </div>
+    <div class="max-h-60 overflow-y-auto border border-slate-100 dark:border-slate-800 rounded-xl">
+      <table class="w-full text-left"><thead class="bg-slate-50 dark:bg-slate-800 text-xs text-slate-500 sticky top-0"><tr><th class="p-3">Name</th><th class="p-3">Phone</th><th class="p-3 text-right">Action</th></tr></thead><tbody id="borrowerSearchResults" class="divide-y divide-slate-100 dark:divide-slate-700 dark:text-slate-300"></tbody></table>
+    </div>
+  </div>
+</div>
+
+<div id="loanPreviewModal" role="dialog" aria-modal="true" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden z-50 flex items-center justify-center p-4">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+    <h3 class="text-lg font-bold mb-4 text-slate-800 dark:text-white">Loan Preview</h3>
+    <div class="space-y-3 mb-6">
+      <div class="flex justify-between border-b border-slate-100 dark:border-slate-800 pb-2"><span class="text-slate-500 text-sm">Borrower</span><span id="previewBorrower" class="font-medium dark:text-white text-right"></span></div>
+      <div class="flex justify-between"><span class="text-slate-500 text-sm">Principal</span><span id="previewPrincipal" class="font-bold text-lg text-slate-800 dark:text-white"></span></div>
+      <div class="flex justify-between"><span class="text-slate-500 text-sm">Interest (Est)</span><span id="previewInterest" class="font-bold text-red-500"></span></div>
+      <div class="flex justify-between"><span class="text-slate-500 text-sm">Total Payable</span><span id="previewTotal" class="font-bold text-lg text-blue-600"></span></div>
+    </div>
+    <div class="flex justify-end gap-3">
+      <button onclick="closeModal('loanPreviewModal')" class="px-4 py-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">Cancel</button>
+      <button id="confirmCreatePresetBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700">Confirm & Create</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- Helpers ---------- */
+function toast(msg, type='success', ms=2500){
+  try{
+    const wrap = document.getElementById('toastWrap');
+    if(!wrap) return alert(msg);
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.textContent = msg;
+    wrap.appendChild(el);
+    requestAnimationFrame(()=> el.classList.add('show'));
+    setTimeout(()=> { el.classList.remove('show'); setTimeout(()=> el.remove(), 260); }, ms);
+  }catch(e){ console.error(e); alert(msg); }
+}
+function openModal(id){
+  const m = document.getElementById(id);
+  if(!m) return;
+  m.classList.remove('hidden');
+  const focusable = m.querySelector('input,button,select,textarea');
+  if(focusable) focusable.focus();
+  const escHandler = (ev) => { if(ev.key === 'Escape') { closeModal(id); document.removeEventListener('keydown', escHandler); } };
+  document.addEventListener('keydown', escHandler);
+}
+function closeModal(id){ 
+  const m = document.getElementById(id);
+  if(!m) return;
+  m.classList.add('hidden');
+}
+function formatCurrency(num){ return new Intl.NumberFormat('en-IN',{ style:'currency', currency:'INR' }).format(Number(num||0)); }
+function setBtnLoading(btn, active, loadingText = 'Processing...') {
+  if (!btn) return;
+  if (active) {
+    btn.dataset.originalText = btn.textContent;
+    btn.textContent = loadingText;
+    btn.disabled = true;
+  } else {
+    btn.textContent = btn.dataset.originalText || 'Save';
+    btn.disabled = false;
+  }
+}
+function debounce(fn, ms=250){ let t; return (...args)=>{ clearTimeout(t); t = setTimeout(()=> fn(...args), ms); }; }
+
+/* ---------- Sidebar Logic ---------- */
+function toggleSidebar() {
+  const sidebar = document.getElementById('desktopSidebar');
+  const isCollapsed = sidebar.classList.contains('w-72');
+  if (isCollapsed) {
+    sidebar.classList.remove('w-72'); sidebar.classList.add('w-20', 'sidebar-collapsed');
+    localStorage.setItem('sidebar_collapsed', 'true');
+  } else {
+    sidebar.classList.remove('w-20', 'sidebar-collapsed'); sidebar.classList.add('w-72');
+    localStorage.setItem('sidebar_collapsed', 'false');
+  }
+}
+(function(){
+  const collapsed = localStorage.getItem('sidebar_collapsed');
+  const sidebar = document.getElementById('desktopSidebar');
+  if(sidebar){
+    if(collapsed === 'false'){ sidebar.classList.remove('w-20', 'sidebar-collapsed'); sidebar.classList.add('w-72'); } 
+    else { sidebar.classList.add('w-20', 'sidebar-collapsed'); sidebar.classList.remove('w-72'); }
+  }
+})();
+
+/* ---------- App State & API ---------- */
+const __CACHE = { customers: { ts:0, data:null }, dashboard: { ts:0, data:null } };
+const CACHE_TTL = 1000 * 60 * 2; 
+const LOADER_DELAY = 300;
+let __loaderTimer = null;
+
+function showLoadingDeferred(){ clearTimeout(__loaderTimer); __loaderTimer = setTimeout(()=> { document.getElementById('miniLoader')?.classList.remove('hidden'); }, LOADER_DELAY); }
+function hideLoadingDeferred(){ clearTimeout(__loaderTimer); document.getElementById('miniLoader')?.classList.add('hidden'); }
+
+async function api(action, payload = {}){
+  showLoadingDeferred();
+  try{
+    const res = await fetch(API_URL, { method:'POST', body: JSON.stringify({ action, payload, pin: PIN_CODE }) });
+    const ct = res.headers.get('content-type') || '';
+    if(ct.includes('text/csv')) return await res.text();
+    const data = await res.json();
+    if(!data) throw new Error('No response');
+    if(!data.success) toast(data.message || 'Server error','error');
+    return data;
+  }catch(err){ console.error(err); toast('Network/server error','error'); return null; }
+  finally{ hideLoadingDeferred(); }
+}
+
+/* ---------- Mobile Menu & Dots Menu ---------- */
+document.getElementById('mobileMenuToggle').onclick = (e) => { e.stopPropagation(); document.getElementById('mobileNavDropdown').classList.toggle('hidden'); document.getElementById('mobileNavDropdown').classList.toggle('flex'); };
+document.getElementById('dotsMenuBtn').onclick = (e) => { e.stopPropagation(); document.getElementById('dotsMenuDropdown').classList.toggle('open'); };
+document.addEventListener('click', () => {
+  if(!document.getElementById('mobileNavDropdown').classList.contains('hidden')) { document.getElementById('mobileNavDropdown').classList.add('hidden'); document.getElementById('mobileNavDropdown').classList.remove('flex'); }
+  document.getElementById('dotsMenuDropdown').classList.remove('open');
+});
+
+/* ---------- Navigation ---------- */
+function nav(view){
+  document.querySelectorAll('.view-section').forEach(n=> n.classList.add('hidden'));
+  document.getElementById('view-' + view).classList.remove('hidden');
+  document.querySelectorAll('.nav-btn').forEach(b => { b.classList.remove('active'); if(b.getAttribute('data-view') === view) b.classList.add('active'); });
+  if(view === 'customers') loadCustomers({ all:false });
+  if(view === 'dashboard') loadDashboard();
+  if(view === 'reports') loadAnalytics();
+  document.getElementById('mobileNavDropdown').classList.add('hidden'); document.getElementById('mobileNavDropdown').classList.remove('flex');
+}
+document.querySelectorAll('.nav-btn').forEach(btn=>{ btn.addEventListener('click', ()=> nav(btn.getAttribute('data-view'))); });
+
+/* ---------- Login & Init ---------- */
+document.getElementById('unlockBtn').addEventListener('click', ()=>{
+  if(document.getElementById('pinInput').value.trim() === PIN_CODE){
+    document.getElementById('authScreen').classList.add('hidden');
+    initApp();
+  } else {
+    document.getElementById('authError').classList.remove('hidden');
+    setTimeout(()=> document.getElementById('authError').classList.add('hidden'), 2500);
+  }
+});
+
+/* ---------- Data Loading & Skeletons ---------- */
+function renderCustomerSkeleton(rows=6){ document.getElementById('customerList').innerHTML = Array(rows).fill('<tr class="border-b dark:border-slate-800"><td class="p-4"><div class="skeleton w-32 h-4"></div></td><td class="p-4"><div class="skeleton w-24 h-4"></div></td><td class="p-4"><div class="skeleton w-20 h-4"></div></td><td class="p-4 text-right"><div class="skeleton w-16 h-4 ml-auto"></div></td></tr>').join(''); }
+function renderLoansSkeleton(count=3){ document.getElementById('loansList').innerHTML = Array(count).fill('<div class="card bg-white dark:bg-slate-800"><div class="flex justify-between mb-4"><div class="skeleton w-1/2 h-6"></div><div class="skeleton w-1/4 h-6"></div></div><div class="skeleton w-full h-12"></div></div>').join(''); }
+function showAnalyticsSkeletons() {
+  const skel = '<div class="skeleton w-full h-full"></div>';
+  ['analyticsDisbursed','analyticsRecovered','analyticsOutstanding'].forEach(id => document.getElementById(id).innerHTML = skel);
+  document.getElementById('analyticsBody').innerHTML = Array(5).fill('<tr class="border-b dark:border-slate-800"><td class="p-4"><div class="skeleton w-24 h-4"></div></td><td class="p-4"><div class="skeleton w-16 h-4"></div></td><td class="p-4"><div class="skeleton w-20 h-4 ml-auto"></div></td><td class="p-4"><div class="skeleton w-20 h-4 ml-auto"></div></td><td class="p-4"><div class="skeleton w-20 h-4 ml-auto"></div></td></tr>').join('');
+}
+
+/* ---------- Theme ---------- */
+const DM_KEY = 'loantracker_dark';
+function applyDark(d){ document.documentElement.classList.toggle('dark', d); localStorage.setItem(DM_KEY, d ? '1' : '0'); }
+document.getElementById('dmToggle').addEventListener('click', () => { const isDark = !document.documentElement.classList.contains('dark'); applyDark(isDark); if(!document.getElementById('view-reports').classList.contains('hidden')) loadAnalytics(); });
+(function(){ const s = localStorage.getItem(DM_KEY); if(s===null){ applyDark(window.matchMedia('(prefers-color-scheme:dark)').matches); } else applyDark(s==='1'); })();
+
+/* ---------- Dashboard ---------- */
+let monthlyChart = null, disbursedBarChart = null, recoveredPieChart = null;
+function initApp(){ nav('dashboard'); }
+async function loadDashboard(){
+  if(__CACHE.dashboard.data && (Date.now() - __CACHE.dashboard.ts) < CACHE_TTL){ updateDashboardUI(__CACHE.dashboard.data); api('getDashboardStats', {}).then(r => { if(r?.success){ __CACHE.dashboard.data=r.stats; __CACHE.dashboard.ts=Date.now(); updateDashboardUI(r.stats); }}); return; }
+  renderMonthlyChart(Array(12).fill(0)); 
+  const res = await api('getDashboardStats', {});
+  if(res && res.success){ __CACHE.dashboard.data = res.stats; __CACHE.dashboard.ts = Date.now(); updateDashboardUI(res.stats); } else { document.getElementById('dash-outstanding').textContent='₹0'; document.getElementById('dash-interest').textContent='₹0'; document.getElementById('dash-active').textContent='0'; }
+}
+function updateDashboardUI(stats){
+  document.getElementById('dash-outstanding').textContent = formatCurrency(stats.totalOutstanding);
+  document.getElementById('dash-interest').textContent = formatCurrency(stats.totalInterestCollected);
+  document.getElementById('dash-active').textContent = stats.activeLoans;
+  renderMonthlyChart(Array.from({length:12}, (_,i) => Math.round((stats.totalInterestCollected || 0)/12)));
+}
+function renderMonthlyChart(data){
+  const ctx = document.getElementById('monthlyChart').getContext('2d');
+  if(monthlyChart) monthlyChart.destroy();
+  const isDark = document.documentElement.classList.contains('dark');
+  monthlyChart = new Chart(ctx, { type: 'bar', data: { labels: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], datasets: [{ label:'Collections', data: data, backgroundColor: '#3b82f6', borderRadius: 4 }] }, options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales: { x: { grid: { display:false }, ticks: { color: isDark?'#94a3b8':'#64748b' } }, y: { grid: { color: isDark?'#334155':'#e2e8f0' }, ticks: { color: isDark?'#94a3b8':'#64748b' } } } } });
+}
+
+/* ---------- Search (Global) ---------- */
+function performGlobalSearch() {
+  const q = document.getElementById('globalSearch').value.trim();
+  if(q){ nav('customers'); api('searchCustomer', {query:q}).then(res => { if(res?.success) renderCustomerList(res.results); }); }
+}
+document.getElementById('globalSearch').addEventListener('keydown', (e) => { if(e.key === 'Enter') performGlobalSearch(); });
+document.getElementById('globalSearchBtn').addEventListener('click', performGlobalSearch);
+
+/* ---------- Customers ---------- */
+function escapeHtml(s){ return String(s||'').replace(/[&<>"']/g, (m)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+async function populateCityFilters(){
+  const serverRes = await api('getCities', {});
+  const cities = serverRes?.cities || [];
+  const selects = [document.getElementById('customerCityFilter'), document.getElementById('cityFilter')];
+  selects.forEach(sel => {
+    if(!sel) return;
+    const currentVal = sel.value;
+    sel.innerHTML = '<option value="">All cities</option>';
+    cities.forEach(c => { const opt=document.createElement('option'); opt.value=c; opt.textContent=c; sel.appendChild(opt); });
+    if (cities.includes(currentVal)) sel.value = currentVal;
+  });
+}
+async function loadCustomers({all=false}={}){
+  await populateCityFilters();
+  const cityFilter = document.getElementById('customerCityFilter').value;
+  renderCustomerSkeleton(6);
+  const res = await api('getCustomers', {});
+  if(res?.success){
+    let list = res.customers || [];
+    if(cityFilter) list = list.filter(c => c.city === cityFilter);
+    renderCustomerList(all ? list : list.slice(0,10));
+    document.getElementById('customersViewAllWrap').classList.toggle('hidden', all || list.length <= 10);
+  }
+}
+function renderCustomerList(list){
+  const tbody = document.getElementById('customerList');
+  tbody.innerHTML = '';
+  if(!list.length) { tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-slate-400">No customers found</td></tr>'; return; }
+  list.forEach(c => {
+    tbody.innerHTML += `<tr class="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"><td class="p-4 font-medium text-slate-900 dark:text-white">${escapeHtml(c.name)}</td><td class="p-4">${escapeHtml(c.phone)}</td><td class="p-4">${escapeHtml(c.city)}</td><td class="p-4 text-right"><button class="text-blue-600 hover:text-blue-700 mr-3 font-medium" onclick='viewCustomerLoans(${JSON.stringify(c)})'>Manage</button></td></tr>`;
+  });
+}
+document.getElementById('customerSearch').addEventListener('keydown', async (e)=>{ if(e.key==='Enter'){ const q = e.target.value.trim(); if(!q) return loadCustomers(); const res = await api('searchCustomer', {query:q}); if(res?.success) renderCustomerList(res.results); } });
+document.getElementById('customerSearchBtn').onclick = async () => { const q = document.getElementById('customerSearch').value.trim(); if(!q) return loadCustomers(); const res = await api('searchCustomer', {query:q}); if(res?.success) renderCustomerList(res.results); };
+document.getElementById('customerCityBtn').onclick = () => loadCustomers();
+document.getElementById('customersViewAllBtn').onclick = () => loadCustomers({all:true});
+document.getElementById('custRefreshBtn').onclick = () => { document.getElementById('customerSearch').value=''; document.getElementById('customerCityFilter').value=''; loadCustomers(); };
+document.getElementById('customerForm').addEventListener('submit', async (e)=>{ e.preventDefault(); const f = e.target; const btn = f.querySelector('button[type="submit"]'); setBtnLoading(btn, true); const res = await api('createCustomer', { name:f.name.value, phone:f.phone.value, city:f.city.value, notes:f.notes.value }); setBtnLoading(btn, false); if(res?.success){ toast('Customer Added'); closeModal('customerModal'); f.reset(); loadCustomers(); } });
+
+/* ---------- Loans ---------- */
+let currentCustomer = null;
+async function viewCustomerLoans(c){
+  currentCustomer = c;
+  document.getElementById('custHeader').textContent = c.name;
+  document.getElementById('custSub').textContent = `${c.phone} • ${c.city}`;
+  nav('loans');
+  renderLoansSkeleton();
+  const res = await api('getCustomerLoans', { customer_id: c.customer_id });
+  if(res?.success) renderLoans(res.loans);
+}
+function renderLoans(loans){
+  const list = document.getElementById('loansList');
+  list.innerHTML = '';
+  if(!loans.length){ list.innerHTML='<div class="text-slate-400 text-center py-8">No active loans</div>'; return; }
+  loans.forEach(l => {
+    const safeId = String(l.loan_id).replace(/'/g, "\\'"); 
+    list.innerHTML += `<div class="card bg-white dark:bg-slate-800"><div class="flex justify-between items-start mb-4"><div><p class="text-xs text-slate-400 uppercase font-bold">Principal</p><p class="text-xl font-bold text-slate-800 dark:text-white">${formatCurrency(l.principal_amount)}</p></div><div class="text-right"><p class="text-xs text-slate-400 uppercase font-bold">Outstanding</p><p class="text-xl font-bold text-blue-600">${formatCurrency(l.outstanding_principal)}</p></div></div><div class="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-lg mb-4 flex justify-between items-center"><div><span class="text-xs text-slate-500">Interest</span><p class="font-bold text-red-500">${formatCurrency(l.accrued_interest)}</p></div><div class="text-right"><span class="loan-status-pill ${l.status==='Active'?'active':'closed'}">${l.status}</span></div></div><div class="flex gap-3">${l.status==='Active' ? `<button class="flex-1 py-2 border border-slate-200 dark:border-slate-700 rounded-lg text-sm hover:bg-slate-50 dark:hover:bg-slate-700" onclick="openPaymentModal('${safeId}')">Pay</button>` : ''}<button class="flex-1 py-2 bg-slate-100 dark:bg-slate-700 rounded-lg text-sm hover:bg-slate-200 dark:hover:bg-slate-600" onclick="showLoanDetails('${safeId}')">Details</button></div></div>`;
+  });
+}
+// Preset Logic
+let selectedPreset=null;
+document.querySelectorAll('.preset-btn').forEach(b => {
+  b.addEventListener('click', (e) => {
+    selectedPreset = { principal: Number(e.target.dataset.principal), term: Number(e.target.dataset.term), rate: Number(e.target.dataset.rate) };
+    document.getElementById('borrowerSearchInput').value = '';
+    document.getElementById('borrowerSearchResults').innerHTML = '';
+    openModal('borrowerSearchModal');
+  });
+});
+document.getElementById('borrowerSearchBtn').onclick = async () => {
+  const q = document.getElementById('borrowerSearchInput').value.trim();
+  const res = await api(q ? 'searchCustomer' : 'getCustomers', q ? {query:q} : {});
+  const list = res?.results || res?.customers || [];
+  const tbody = document.getElementById('borrowerSearchResults');
+  tbody.innerHTML = '';
+  
+  if(list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" class="p-4 text-center text-sm text-slate-500">No user found</td></tr>';
+    return;
+  }
+
+  list.slice(0,10).forEach(c => { tbody.innerHTML += `<tr class="border-b dark:border-slate-800"><td class="p-3 font-medium">${c.name}</td><td class="p-3 text-sm">${c.phone}</td><td class="p-3 text-right"><button class="px-3 py-1 bg-blue-600 text-white rounded text-sm" onclick='selectBorrower(${JSON.stringify(c)})'>Select</button></td></tr>`; });
+};
+function selectBorrower(c){
+  selectedPreset.customer = c;
+  closeModal('borrowerSearchModal');
+  const p = selectedPreset.principal;
+  const i = Math.round(p * (selectedPreset.rate/100) * selectedPreset.term);
+  document.getElementById('previewBorrower').textContent = c.name;
+  document.getElementById('previewPrincipal').textContent = formatCurrency(p);
+  document.getElementById('previewInterest').textContent = formatCurrency(i);
+  document.getElementById('previewTotal').textContent = formatCurrency(p+i);
+  openModal('loanPreviewModal');
+}
+document.getElementById('confirmCreatePresetBtn').onclick = async () => {
+  const btn = document.getElementById('confirmCreatePresetBtn');
+  setBtnLoading(btn, true);
+  const res = await api('createLoanFromPreset', { customer_id: selectedPreset.customer.customer_id, principal_amount: selectedPreset.principal, interest_rate_percent: selectedPreset.rate, term_months: selectedPreset.term, interest_type: 'Simple Interest', start_date: new Date().toISOString().slice(0,10) });
+  setBtnLoading(btn, false);
+  if(res?.success){ toast('Loan Created'); closeModal('loanPreviewModal'); if(currentCustomer?.customer_id === selectedPreset.customer.customer_id) viewCustomerLoans(currentCustomer); }
+};
+document.getElementById('newLoanForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  if(!currentCustomer) return toast('Select customer first','error');
+  const f=e.target; const btn = f.querySelector('button[type="submit"]'); setBtnLoading(btn, true);
+  const res = await api('createLoan', { customer_id: currentCustomer.customer_id, principal_amount: f.principal.value, interest_rate: f.rate.value, interest_type: f.type.value, start_date: f.date.value, term_months: f.term.value });
+  setBtnLoading(btn, false);
+  if(res?.success){ toast('Loan Created'); f.reset(); viewCustomerLoans(currentCustomer); }
+});
+
+/* ---------- Payment Form ---------- */
+document.getElementById('paymentForm').addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const f = e.target;
+  // Use getElementById for robust access to hidden input
+  const rawId = document.getElementById('payLoanId').value;
+  
+  if(!rawId) { toast('Error: Loan ID missing', 'error'); return; }
+
+  const btn = f.querySelector('button[type="submit"]');
+  setBtnLoading(btn, true, 'Processing...');
+
+  const payload = {
+    loan_id: rawId,
+    amount: Number(f.amount.value), // Ensure number
+    payment_date: f.date.value,
+    payment_type: f.type.value
+  };
+  
+  const res = await api('applyPayment', payload);
+  setBtnLoading(btn, false);
+
+  if(res && res.success){
+    toast('Payment recorded successfully', 'success');
+    closeModal('paymentModal');
+    f.reset();
+    // Refresh loans if possible
+    if(currentCustomer) viewCustomerLoans(currentCustomer);
+  } else {
+    // If API returns success:false, it usually has a message
+    toast(res?.message || 'Payment failed', 'error');
+  }
+});
+
+/* ---------- Analytics ---------- */
+async function loadAnalytics(){
+  showAnalyticsSkeletons();
+  await populateCityFilters();
+  const payload = { 
+    city: document.getElementById('cityFilter').value || null,
+    amountMin: document.getElementById('amtMin').value ? Number(document.getElementById('amtMin').value) : null,
+    amountMax: document.getElementById('amtMax').value ? Number(document.getElementById('amtMax').value) : null,
+    limit: 1000 
+  };
+  const res = await api('getAnalyticsData', payload);
+  if(res?.success){
+    const t = res.totals;
+    document.getElementById('analyticsDisbursed').textContent = formatCurrency(t.disbursed);
+    document.getElementById('analyticsRecovered').textContent = formatCurrency(t.recovered);
+    document.getElementById('analyticsOutstanding').textContent = formatCurrency(t.outstanding);
+    const tbody = document.getElementById('analyticsBody');
+    tbody.innerHTML = '';
+    (res.rows||[]).forEach(r => { tbody.innerHTML += `<tr class="border-b dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50"><td class="p-4 font-medium">${r.name}</td><td class="p-4 text-slate-500">${r.city}</td><td class="p-4 text-right font-medium">${formatCurrency(r.disbursed)}</td><td class="p-4 text-right text-emerald-600">${formatCurrency(r.recovered_total)}</td><td class="p-4 text-right text-blue-600">${formatCurrency(r.outstanding)}</td></tr>`; });
+    renderAnalyticsCharts(res);
+  }
+}
+function renderAnalyticsCharts(res){
+  const isDark = document.documentElement.classList.contains('dark');
+  const textColor = isDark ? '#94a3b8' : '#64748b';
+  const barCtx = document.getElementById('disbursedBarChart').getContext('2d');
+  if(disbursedBarChart) disbursedBarChart.destroy();
+  disbursedBarChart = new Chart(barCtx, { type: 'bar', data: { labels: res.rows.slice(0,6).map(r=>r.name), datasets: [{ label:'Disbursed', data: res.rows.slice(0,6).map(r=>r.disbursed), backgroundColor:'#3b82f6', borderRadius:4 }] }, options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false}, tooltip: { callbacks: { label: (c) => { const val = c.raw; try { return 'Disbursed: ' + new Intl.NumberFormat('en-IN', { style:'currency', currency:'INR' }).format(Number(val)); } catch(e){ return 'Disbursed: ' + val; } } } } }, scales: { x:{ticks:{color:textColor}, grid:{display:false}}, y:{ticks:{color:textColor, callback:(v)=>formatCurrency(v)}, grid:{color:isDark?'#334155':'#e2e8f0'}} } } });
+  const pieCtx = document.getElementById('recoveredPieChart').getContext('2d');
+  if(recoveredPieChart) recoveredPieChart.destroy();
+  recoveredPieChart = new Chart(pieCtx, { type: 'doughnut', data: { labels: ['Recovered', 'Outstanding'], datasets: [{ data: [res.totals.recovered, res.totals.outstanding], backgroundColor: ['#10b981', '#3b82f6'], borderWidth:0 }] }, options: { responsive:true, maintainAspectRatio:false, cutout:'60%', plugins: { legend: { position:'right', labels:{color:textColor, usePointStyle:true} } } } });
+}
+document.getElementById('applyFiltersBtn').onclick = loadAnalytics;
+
+/* ---------- Menu Actions ---------- */
+const handleBackup = async () => { const res=await api('backupSheets',{}); if(res?.success) window.open(res.url); };
+const handleExport = async () => { const txt=await api('exportPaymentsCSV',{}); const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([txt],{type:'text/csv'})); a.download='payments.csv'; a.click(); };
+const handleLogout = () => location.reload();
+document.getElementById('desktopBackupBtn').onclick = handleBackup;
+document.getElementById('menuBackupBtn').onclick = handleBackup;
+document.getElementById('desktopExportBtn').onclick = handleExport;
+document.getElementById('menuExportBtn').onclick = handleExport;
+document.getElementById('menuLogoutBtn').onclick = handleLogout;
+
+/* ---------- Footer Adjust ---------- */
+function fixFooter(){ const f = document.querySelector('.app-footer'); const m = document.querySelector('main'); if(f && m) m.style.paddingBottom = (f.offsetHeight + 32) + 'px'; }
+window.addEventListener('load', fixFooter); window.addEventListener('resize', debounce(fixFooter, 100));
+document.addEventListener('DOMContentLoaded', ()=>{ document.querySelectorAll('.nav-btn').forEach(btn=>{ btn.addEventListener('click', ()=> nav(btn.getAttribute('data-view') || btn.dataset.view)); }); });
+
+/* Global Helpers */
+window.openPaymentModal = function(id) {
+  document.getElementById('payLoanId').value = id;
+  document.getElementById('paymentLoanInfo').textContent = `Loan ID: ${id}`;
+  openModal('paymentModal');
+};
+window.showLoanDetails = async function(id) {
+  const res = await api('getLoanDetails', { loan_id: id });
+  if(!res || !res.success) return;
+  const l = res.loan;
+  document.getElementById('detailsTitle').textContent = `Loan ${l.loan_id}`;
+  document.getElementById('detailsSubtitle').textContent = `Customer ${l.customer_id}`;
+  document.getElementById('detailsOutstanding').textContent = formatCurrency(l.outstanding_principal);
+  document.getElementById('detailsAccrued').textContent = formatCurrency(l.accrued_interest);
+  document.getElementById('detailsRateType').textContent = `${l.interest_rate}% • ${l.interest_type}`;
+  const tbody = document.getElementById('paymentsList');
+  tbody.innerHTML = '';
+  (res.payments || []).forEach(p => {
+    let dt = p.payment_date ? new Date(p.payment_date).toISOString().slice(0,10) : '-';
+    tbody.innerHTML += `<tr class="border-b dark:border-slate-700"><td class="p-3">${dt}</td><td class="p-3 text-right font-bold text-emerald-600">${formatCurrency(p.amount)}</td><td class="p-3 text-right text-slate-500">${formatCurrency(p.applied_to_interest)}</td><td class="p-3 text-right text-slate-500">${formatCurrency(p.applied_to_principal)}</td><td class="p-3 text-slate-500">${p.payment_type}</td></tr>`;
+  });
+  // Fix: Attach listener here so we capture the correct ID
+  document.getElementById('recordFromDetailsBtn').onclick = () => { closeModal('loanDetailsModal'); openPaymentModal(l.loan_id); };
+  openModal('loanDetailsModal');
+};
+</script>
+</body>
+</html>
